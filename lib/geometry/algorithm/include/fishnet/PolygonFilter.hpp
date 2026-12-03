@@ -160,6 +160,6 @@ static std::vector<std::ranges::range_value_t<R>> filter(const R & elements, con
  */
 template<PolygonRange R, util::Predicate<std::ranges::range_value_t<R>> Filter>
 static std::vector<std::ranges::range_value_t<R>> filter(const R & polygons, Filter condition) noexcept {
-    return filter(polygons, std::identity{}, condition);
+    return filter(polygons, util::Identity{}, condition);
 }
 }

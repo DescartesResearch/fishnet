@@ -2,6 +2,7 @@
 #include <fishnet/IGeometry.hpp>
 #include <fishnet/Rectangle.hpp>
 #include <fishnet/NumericConcepts.hpp>
+#include <fishnet/FunctionalConcepts.hpp>
 namespace fishnet::geometry {
 
 /**
@@ -9,7 +10,7 @@ namespace fishnet::geometry {
  * 
  * @tparam P polygon type
  */
-template<typename T, class ShapeProjection=std::identity> requires fishnet::geometry::Shape<std::invoke_result_t<ShapeProjection,T>>
+template<typename T, class ShapeProjection=util::Identity> requires fishnet::geometry::Shape<std::invoke_result_t<ShapeProjection,T>>
 class BoundingBoxWrapper {
 private:
     const T element; 
