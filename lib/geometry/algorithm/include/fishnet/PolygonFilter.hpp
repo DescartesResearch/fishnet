@@ -112,18 +112,18 @@ static std::vector<std::ranges::range_value_t<R>> filter( const R & polygons, Bi
 }
 
 /**
- * @brief Polygon Filter overload with only a unary filter
- * 
+ * @brief Polygon Filter overload with only a unary filter.
+ * Without a binary filter no pair of polygons can be rejected, so no sweep is required
+ *
  * @tparam R range type
  * @tparam Filter Predicate type
  * @param polygons range of Polygons of type P
- * @param condition 
+ * @param condition
  * @return std::vector<P>
  */
 template<PolygonRange R, util::Predicate<std::ranges::range_value_t<R>> Filter>
 static std::vector<std::ranges::range_value_t<R>> filter(const R & polygons, Filter condition) noexcept {
-    auto alwaysTrue = util::TrueBiPredicate();
-    return filter(polygons,alwaysTrue,condition);
+    return fishnet::util::toVector(polygons | std::views::filter(condition));
 }
 
 
