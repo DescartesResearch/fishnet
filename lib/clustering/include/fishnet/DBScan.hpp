@@ -1,5 +1,7 @@
 #pragma once
 #include <assert.h>
+#include <deque>
+#include <queue>
 #include <fishnet/Graph.hpp>
 #include <fishnet/FunctionalConcepts.hpp>
 #include "ClusterAlgorithm.hpp"
@@ -20,25 +22,32 @@ private:
             int clusterID,
             std::unordered_map<typename GraphType::node_type, int>& labels) 
     {
-        std::queue<typename GraphType::node_type> toProcess;
+        // explicitly deque-backed: push_back keeps references to existing elements valid, which the loop below relies on
+        std::queue<typename GraphType::node_type, std::deque<typename GraphType::node_type>> toProcess;
         labels[point] = clusterID;
+        // label nodes when they are queued, so each node is queued (and copied) at most once
+        auto enqueue = [&](const auto & neighbor) {
+            auto it = labels.find(neighbor);
+            if (it == labels.end()) {
+                labels.emplace(neighbor, clusterID);
+                toProcess.push(neighbor);
+            } else if (it->second == -1) {
+                // noise becomes a border point; it was labelled noise because it is no core point, so it is not expanded
+                it->second = clusterID;
+            }
+        };
         for (const auto& neighbor : neighbors) {
-            toProcess.push(neighbor);
+            enqueue(neighbor);
         }
         while (!toProcess.empty()) {
-            auto current = toProcess.front();
-            toProcess.pop();
-            if(labels.contains(current) && labels[current] != -1) {
-                continue;
-            }
-            labels[current] = clusterID;
+            const auto & current = toProcess.front(); // stays valid while enqueue pushes, popped after its last use
             auto neighborNeighbors = regionQuery(graph, current);
-            if (fishnet::util::size(neighborNeighbors) >= minPts) {
+            if (isCorePoint(neighborNeighbors)) {
                 for (const auto& newNeighbor : neighborNeighbors) {
-                    toProcess.push(newNeighbor);     
+                    enqueue(newNeighbor);
                 }
             }
-            
+            toProcess.pop();
         }
     }
 
@@ -47,6 +56,19 @@ private:
         return graph.getNeighbours(point) | std::views::filter([&](const auto & neighbor) {
             return distanceFunction(point, neighbor) <= eps;
         });
+    }
+
+    /**
+     * @brief Checks if a region query result contains at least minPts neighbours.
+     * Stops counting at minPts, so a core point does not evaluate all distances twice (once for counting, once for iterating)
+     */
+    bool isCorePoint(std::ranges::input_range auto & neighbors) const {
+        size_t count = 0;
+        for ([[maybe_unused]] auto && neighbor : neighbors) {
+            if (++count >= minPts)
+                return true; // return before advancing, which would evaluate the distance to the next neighbour
+        }
+        return false;
     }
 
 public:
@@ -71,33 +93,23 @@ public:
                 continue;
             }
             auto neighbors = regionQuery(graph, node);
-            if (fishnet::util::size(neighbors) < minPts) {
+            if (not isCorePoint(neighbors)) {
                 labels[node] = -1;
                 continue;
             } 
             expandCluster(graph, node, neighbors, clusterID, labels);
             clusterID++;
         }
-        auto vals = labels | std::views::values;
-        auto maxLabel = std::ranges::max_element(vals);
-        if(maxLabel == vals.end()){
-            return ClusterResult<G>{};
-        }
-        if(*maxLabel == -1){
-            ClusterResult<G> result;
-            for(auto && pair : labels) {
-                result.noise.push_back(std::move(pair.first));
-            }
-            return result;
-        }
         ClusterResult<G> result;
-        result.clusters.resize(*maxLabel + 1);
-        for (auto && pair : labels) {
-            if(pair.second == -1){
-                result.noise.push_back(std::move(pair.first));
-                continue;
+        result.clusters.resize(clusterID);
+        // extract node handles to move the keys out of the map (moving from pair.first would copy, since keys are const)
+        while (!labels.empty()) {
+            auto handle = labels.extract(labels.begin());
+            if (handle.mapped() == -1) {
+                result.noise.push_back(std::move(handle.key()));
+            } else {
+                result.clusters[handle.mapped()].push_back(std::move(handle.key()));
             }
-            result.clusters[pair.second].push_back(std::move(pair.first));
         }
         return result;
     }

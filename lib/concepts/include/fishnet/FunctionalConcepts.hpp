@@ -92,12 +92,7 @@ struct FalseBiPredicate {
     }
 };
 
-struct Identity{
-    template<typename T>
-    constexpr T inline operator()(const T & t)const noexcept {
-        return t;
-    }
-};
+using Identity = std::identity;
 
 struct NOOP{
     constexpr void inline operator()(const auto & t)const noexcept {
