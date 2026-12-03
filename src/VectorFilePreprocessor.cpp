@@ -74,6 +74,10 @@ public:
         auto proj = []( const auto & feature){
             return feature.getGeometry();
         };
+        if (binaryFilter.empty()) {
+            writeOutput(fishnet::geometry::filter(input.getFeatures(),proj,filter), output);
+            return;
+        }
         auto filteredFeatures = fishnet::geometry::filter(input.getFeatures(),proj,binaryFilter,filter);
         writeOutput(filteredFeatures, output);
     }

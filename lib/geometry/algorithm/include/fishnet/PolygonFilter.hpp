@@ -111,21 +111,6 @@ static std::vector<std::ranges::range_value_t<R>> filter( const R & polygons, Bi
     return sweepLine.sweep(out);
 }
 
-/**
- * @brief Polygon Filter overload with only a unary filter
- * 
- * @tparam R range type
- * @tparam Filter Predicate type
- * @param polygons range of Polygons of type P
- * @param condition 
- * @return std::vector<P>
- */
-template<PolygonRange R, util::Predicate<std::ranges::range_value_t<R>> Filter>
-static std::vector<std::ranges::range_value_t<R>> filter(const R & polygons, Filter condition) noexcept {
-    auto alwaysTrue = util::TrueBiPredicate();
-    return filter(polygons,alwaysTrue,condition);
-}
-
 
 template<std::ranges::forward_range R, class Proj, geometry::Shape G = std::invoke_result_t<Proj,std::ranges::range_value_t<std::remove_cvref_t<R>>>>
 static std::vector<std::ranges::range_value_t<R>> filter(const R & elements, const Proj & proj, util::BiPredicate<G,G> auto binaryCondition, util::Predicate<G> auto condition) {
@@ -144,4 +129,37 @@ static std::vector<std::ranges::range_value_t<R>> filter(const R & elements, con
     });
     return sweepLine.sweep(out);
 }  
+
+/**
+ * @brief Filter overload with a projection and only a unary filter.
+ * Without a binary filter no pair of elements can be rejected, so no sweep is required
+ *
+ * @tparam R range type
+ * @tparam Proj projection from the element type to a shape
+ * @param elements range of elements
+ * @param proj projection applied to each element before testing the condition
+ * @param condition
+ * @return std::vector<T> elements whose projected shape passes the condition
+ */
+template<std::ranges::forward_range R, class Proj, geometry::Shape G = std::invoke_result_t<Proj,std::ranges::range_value_t<std::remove_cvref_t<R>>>>
+static std::vector<std::ranges::range_value_t<R>> filter(const R & elements, const Proj & proj, util::Predicate<G> auto condition) {
+    return fishnet::util::toVector(elements | std::views::filter([&proj, &condition](const auto & element){
+        return condition(std::invoke(proj, element));
+    }));
+}
+
+/**
+ * @brief Polygon Filter overload with only a unary filter.
+ * Without a binary filter no pair of polygons can be rejected, so no sweep is required
+ *
+ * @tparam R range type
+ * @tparam Filter Predicate type
+ * @param polygons range of Polygons of type P
+ * @param condition
+ * @return std::vector<P>
+ */
+template<PolygonRange R, util::Predicate<std::ranges::range_value_t<R>> Filter>
+static std::vector<std::ranges::range_value_t<R>> filter(const R & polygons, Filter condition) noexcept {
+    return filter(polygons, std::identity{}, condition);
+}
 }

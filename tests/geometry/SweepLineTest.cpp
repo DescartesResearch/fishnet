@@ -92,3 +92,43 @@ TEST(SweepLineTest, polygonFiltering) {
     EXPECT_SIZE(filtered_view, 1); //added test for views, to discover reference errors
 
 }
+TEST(SweepLineTest, unaryOnlyPolygonFilteringMatchesSweep) {
+    using P = SimplePolygon<double>;
+    std::vector<P> polygons =  {
+        SimplePolygonSamples::aaBB({4,4},{0,0}),
+        SimplePolygonSamples::aaBB({2,2},{3,3}), // contained in the first polygon
+        SimplePolygonSamples::aaBB({-1.1,-1.1},{-1.0,-1.0}), // fails the area filter
+        SimplePolygonSamples::aaBB({5,5},{6,6})
+    };
+    auto areaFilter = [](const P & p){
+        return p.area() >= 0.5;
+    };
+    auto acceptAll = [](const P &, const P &){
+        return true;
+    };
+    auto expected = filter(polygons, acceptAll, areaFilter); // full sweep
+    EXPECT_SIZE(expected, 3);
+    EXPECT_UNSORTED_RANGE_EQ(filter(polygons, areaFilter), expected);
+}
+
+TEST(SweepLineTest, unaryOnlyProjectedFilteringMatchesSweep) {
+    using P = SimplePolygon<double>;
+    std::vector<std::pair<int,P>> elements = {
+        {0, SimplePolygonSamples::aaBB({4,4},{0,0})},
+        {1, SimplePolygonSamples::aaBB({2,2},{3,3})}, // contained in the first polygon
+        {2, SimplePolygonSamples::aaBB({-1.1,-1.1},{-1.0,-1.0})}, // fails the area filter
+        {3, SimplePolygonSamples::aaBB({5,5},{6,6})}
+    };
+    auto proj = [](const std::pair<int,P> & element){
+        return element.second;
+    };
+    auto areaFilter = [](const P & p){
+        return p.area() >= 0.5;
+    };
+    auto acceptAll = [](const P &, const P &){
+        return true;
+    };
+    auto expected = filter(elements, proj, acceptAll, areaFilter); // full sweep
+    EXPECT_SIZE(expected, 3);
+    EXPECT_UNSORTED_RANGE_EQ(filter(elements, proj, areaFilter), expected);
+}
