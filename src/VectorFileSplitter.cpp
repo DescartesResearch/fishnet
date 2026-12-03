@@ -34,7 +34,7 @@ public:
         addParameter("xOffset", config.xOffset);
         addParameter("yOffset", config.yOffset);
         addParameter("outputFormat", magic_enum::enum_name(config.outputFormat));
-        const auto input = VectorIO::read<GeometryType>(source);
+        auto input = VectorIO::read<GeometryType>(source);
         addMetric("inputFeatures", util::size(input.getFeatures()));
         const auto boundingBox = geometry::minimalBoundingBox(input.getGeometries());
         double deltaX = boundingBox.right()-boundingBox.left();
