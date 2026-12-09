@@ -132,3 +132,40 @@ TEST(SweepLineTest, unaryOnlyProjectedFilteringMatchesSweep) {
     EXPECT_SIZE(expected, 3);
     EXPECT_UNSORTED_RANGE_EQ(filter(elements, proj, areaFilter), expected);
 }
+
+TEST(SweepLineTest, polygonFilteringEqualHorizontalExtent) {
+    std::vector<SimplePolygon<double>> polygons = {
+        SimplePolygonSamples::aaBB({0,0},{2,2}),
+        SimplePolygonSamples::aaBB({0,1},{2,3})
+    };
+    auto rejectOverlapping = [](const SimplePolygon<double> &, const SimplePolygon<double> &){
+        return false;
+    };
+    auto filtered = filter(polygons,rejectOverlapping,fishnet::util::TruePredicate());
+    EXPECT_SIZE(filtered,1);
+    EXPECT_CONTAINS(filtered,polygons[1]);
+}
+
+template<typename Ordering>
+struct DerefOrdering {
+    bool operator()(const auto * lhs, const auto * rhs) const noexcept {
+        return Ordering{}(*lhs,*rhs);
+    }
+};
+
+TEST(SweepLineTest, aabbOrderingsKeepWrappersWithEqualExtent) {
+    using Wrapper = BoundingBoxWrapper<SimplePolygon<double>>;
+    std::vector<Wrapper> sameHorizontalExtent = {
+        Wrapper(SimplePolygonSamples::aaBB({0,0},{2,2})),
+        Wrapper(SimplePolygonSamples::aaBB({0,1},{2,3}))
+    };
+    std::set<const Wrapper *,DerefOrdering<HorizontalAABBOrdering<Wrapper>>> horizontal = {&sameHorizontalExtent[0],&sameHorizontalExtent[1]};
+    EXPECT_SIZE(horizontal,2);
+
+    std::vector<Wrapper> sameVerticalExtent = {
+        Wrapper(SimplePolygonSamples::aaBB({0,0},{2,2})),
+        Wrapper(SimplePolygonSamples::aaBB({1,0},{3,2}))
+    };
+    std::set<const Wrapper *,DerefOrdering<VerticalAABBOrdering<Wrapper>>> vertical = {&sameVerticalExtent[0],&sameVerticalExtent[1]};
+    EXPECT_SIZE(vertical,2);
+}
