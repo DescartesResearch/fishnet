@@ -147,7 +147,7 @@ public:
      */
     void if_value(fishnet::util::Consumer<T> auto const & consumer) {
         if (this->has_value())
-            consumer(std::forward<T>(this->value()));
+            consumer(this->value());
     }
 
     /**
@@ -159,7 +159,7 @@ public:
      */
     void if_value_or_else(fishnet::util::Consumer<T> auto const & consumer, fishnet::util::Runnable auto const & runnable) {
         if (this->has_value())
-            consumer(std::forward<T>(this->value()));
+            consumer(this->value());
         else
             runnable();
     }

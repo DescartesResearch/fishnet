@@ -12,13 +12,9 @@ namespace fishnet::util{
 template<typename... Types>
 class CompositePredicate{
 public: 
-    using predicate_type = std::function<bool(Types...)>;
+    using predicate_type = std::function<bool(const Types &...)>;
 protected:
     std::vector<predicate_type> predicates;
-
-    constexpr explicit CompositePredicate(predicate_type && predicate){
-        predicates.push_back(predicate);
-    }
 
     constexpr explicit CompositePredicate(predicate_type predicate){
         predicates.push_back(std::move(predicate));
@@ -26,11 +22,7 @@ protected:
 
     constexpr CompositePredicate() = default;
 public:
-    constexpr void add(predicate_type && predicate) {
-        predicates.push_back(predicate);
-    }
-
-    constexpr void add(const predicate_type & predicate) {
+    constexpr void add(predicate_type predicate) {
         predicates.push_back(std::move(predicate));
     }
 
@@ -50,12 +42,10 @@ private:
 public:
     constexpr AllOfPredicate()=default;
 
-    constexpr explicit AllOfPredicate(Parent::predicate_type && predicate):Parent(predicate){}
+    constexpr explicit AllOfPredicate(Parent::predicate_type predicate):Parent(std::move(predicate)){}
 
-    constexpr explicit AllOfPredicate(Parent::predicate_type  predicate):Parent(predicate){}
-
-    constexpr bool operator()(Types... args) const noexcept{
-        return std::ranges::all_of(this->predicates,[... args = std::forward<Types>(args)](const auto & predicate){
+    constexpr bool operator()(const Types &... args) const noexcept{
+        return std::ranges::all_of(this->predicates,[&args...](const auto & predicate){
             return predicate(args...);
         });
     }
@@ -72,12 +62,10 @@ private:
 public:
     constexpr AnyOfPredicate()=default;
 
-    constexpr explicit AnyOfPredicate(Parent::predicate_type && predicate):Parent(predicate){}
+    constexpr explicit AnyOfPredicate(Parent::predicate_type predicate):Parent(std::move(predicate)){}
 
-    constexpr explicit AnyOfPredicate(Parent::predicate_type  predicate):Parent(predicate){}
-
-    constexpr bool operator()(Types... args) const noexcept{
-        return std::ranges::any_of(this->predicates,[... args = std::forward<Types>(args)] (const auto & predicate){
+    constexpr bool operator()(const Types &... args) const noexcept{
+        return std::ranges::any_of(this->predicates,[&args...](const auto & predicate){
             return predicate(args...);
         });
     }
