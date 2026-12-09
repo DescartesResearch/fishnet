@@ -1,6 +1,5 @@
 #pragma once
 #include <algorithm>
-#include <ranges>
 #include <utility>
 #include <fishnet/CollectionConcepts.hpp>
 #include <fishnet/IGeometry.hpp>
@@ -42,7 +41,13 @@ public:
         return this->boundingBox;
     }
 
-    auto getPolygon() const noexcept {
+    /**
+     * @brief Projected shape of the element
+     * Returns a reference, if the projection returns a reference (e.g. util::Identity), to avoid copying the shape
+     * 
+     * @return result of the projection
+     */
+    decltype(auto) getPolygon() const noexcept {
         return shapeProjection(this->element);
     }
 
