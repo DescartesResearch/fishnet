@@ -9,3 +9,5 @@
 /cmake-build-debug
 # Testing
 /tmp
+# Agents
+.claude
