@@ -146,26 +146,36 @@ TEST(SweepLineTest, polygonFilteringEqualHorizontalExtent) {
     EXPECT_CONTAINS(filtered,polygons[1]);
 }
 
-template<typename Ordering>
-struct DerefOrdering {
-    bool operator()(const auto * lhs, const auto * rhs) const noexcept {
-        return Ordering{}(*lhs,*rhs);
-    }
-};
-
 TEST(SweepLineTest, aabbOrderingsKeepWrappersWithEqualExtent) {
     using Wrapper = BoundingBoxWrapper<SimplePolygon<double>>;
     std::vector<Wrapper> sameHorizontalExtent = {
         Wrapper(SimplePolygonSamples::aaBB({0,0},{2,2})),
         Wrapper(SimplePolygonSamples::aaBB({0,1},{2,3}))
     };
-    std::set<const Wrapper *,DerefOrdering<HorizontalAABBOrdering<Wrapper>>> horizontal = {&sameHorizontalExtent[0],&sameHorizontalExtent[1]};
-    EXPECT_SIZE(horizontal,2);
+    SweepLine<Wrapper,std::vector<SimplePolygon<double>>,HorizontalAABBOrdering<Wrapper>> horizontal;
+    for(const auto & wrapper: sameHorizontalExtent)
+        horizontal.addSLS(&wrapper);
+    EXPECT_SIZE(horizontal.getSLS(),2);
 
     std::vector<Wrapper> sameVerticalExtent = {
         Wrapper(SimplePolygonSamples::aaBB({0,0},{2,2})),
         Wrapper(SimplePolygonSamples::aaBB({1,0},{3,2}))
     };
-    std::set<const Wrapper *,DerefOrdering<VerticalAABBOrdering<Wrapper>>> vertical = {&sameVerticalExtent[0],&sameVerticalExtent[1]};
-    EXPECT_SIZE(vertical,2);
+    SweepLine<Wrapper,std::vector<SimplePolygon<double>>,VerticalAABBOrdering<Wrapper>> vertical;
+    for(const auto & wrapper: sameVerticalExtent)
+        vertical.addSLS(&wrapper);
+    EXPECT_SIZE(vertical.getSLS(),2);
+}
+
+TEST(SweepLineTest, projectedBounds) {
+    std::vector<Vec2D<double>> points = {{1,1},{2,5},{3,1},{5,2}};
+    MySweepLine sweepLine;
+    for(const auto & point: points)
+        sweepLine.addSLS(&point);
+    auto x = [](const Vec2D<double> & point){ return point.x; };
+    EXPECT_EQ(*sweepLine.lowerBound(2.0,x),&points[1]);
+    EXPECT_EQ(*sweepLine.lowerBound(2.5,x),&points[2]);
+    EXPECT_EQ(*sweepLine.upperBound(2.0,x),&points[2]);
+    EXPECT_EQ(sweepLine.lowerBound(6.0,x),sweepLine.getSLS().end());
+    EXPECT_EQ(sweepLine.upperBound(0.0,x),sweepLine.getSLS().begin());
 }

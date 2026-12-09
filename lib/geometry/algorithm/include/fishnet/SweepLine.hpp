@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <set>
 #include <queue>
 #include <memory>
@@ -105,12 +106,34 @@ private:
     };
 
     /**
-     * @brief Dereferencing Comparator for Input Pointers, stored in the SLS
+     * @brief Lookup key for the SLS, comparing a value with the projection of the SLS elements
      * 
      */
+    template<typename T, util::UnaryFunction<Input,T> Proj>
+    struct ProjectedKey {
+        const T & value;
+        const Proj & proj;
+    };
+
+    /**
+     * @brief Dereferencing Comparator for Input Pointers, stored in the SLS
+     * Transparent, to allow lookups with a ProjectedKey
+     */
     struct SLSOrdering {
+        using is_transparent = void;
+
         bool operator()(const Input * lhs, const Input * rhs) const noexcept {
             return slsLess(*lhs,*rhs);
+        }
+
+        template<typename T, class Proj>
+        bool operator()(const Input * lhs, const ProjectedKey<T,Proj> & rhs) const noexcept {
+            return std::invoke(rhs.proj, *lhs) < rhs.value;
+        }
+
+        template<typename T, class Proj>
+        bool operator()(const ProjectedKey<T,Proj> & lhs, const Input * rhs) const noexcept {
+            return lhs.value < std::invoke(lhs.proj, *rhs);
         }
     };
 
@@ -160,6 +183,30 @@ public:
 
     auto upperBound(const Input & input) const noexcept {
         return this->sls.upper_bound(&input);
+    }
+
+    /**
+     * @brief First element in the SLS, whose projection is not less than value
+     * The SLS has to be sorted ascending by the projection
+     * 
+     * @param value 
+     * @param proj projection of the SLS elements
+     */
+    template<typename T, util::UnaryFunction<Input,T> Proj>
+    auto lowerBound(const T & value, const Proj & proj) const noexcept {
+        return this->sls.lower_bound(ProjectedKey<T,Proj>{value, proj});
+    }
+
+    /**
+     * @brief First element in the SLS, whose projection is greater than value
+     * The SLS has to be sorted ascending by the projection
+     * 
+     * @param value 
+     * @param proj projection of the SLS elements
+     */
+    template<typename T, util::UnaryFunction<Input,T> Proj>
+    auto upperBound(const T & value, const Proj & proj) const noexcept {
+        return this->sls.upper_bound(ProjectedKey<T,Proj>{value, proj});
     }
 
     const EventQ & getEventQueue() const noexcept {
