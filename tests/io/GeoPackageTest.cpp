@@ -4,6 +4,7 @@
 #include <fishnet/GeoPackage.hpp>
 #include <fishnet/VectorIO.hpp>
 #include <fishnet/Shapefile.hpp>
+#include <fishnet/TemporaryDirectiory.h>
 
 using namespace fishnet;
 using namespace fishnet::test;
@@ -11,25 +12,20 @@ namespace fs = std::filesystem;
 
 class GeoPackageTest : public ::testing::Test {
 protected:
+    util::AutomaticTemporaryDirectory tmpDir;
     fs::path tempFile;
     fs::path sampleFile = fishnet::util::PathHelper::projectDirectory() / "data" / "samples" / "Corvara_IT.gpkg";
     void SetUp() override {
-        tempFile = fs::temp_directory_path() / "test.gpkg";
+        tempFile = tmpDir.get() / "test.gpkg";
         std::ofstream(tempFile).close(); // Create an empty GeoPackage file
         if (not fs::exists(sampleFile)) {
             GTEST_SKIP() << "Sample GeoPackage file not found: " << sampleFile;
     }
-    }   
-
-    void TearDown() override {
-        if (fs::exists(tempFile)) {
-            fs::remove(tempFile);
-        }
     }
 };
 
 TEST_F(GeoPackageTest, init) {
-    fs::path invalidFile = fs::temp_directory_path() / "invalid.txt";
+    fs::path invalidFile = tmpDir.get() / "invalid.txt";
     std::ofstream(invalidFile).close(); // Create an invalid file
     EXPECT_THROW(GeoPackage {invalidFile}, std::invalid_argument);
     fs::remove(invalidFile);
@@ -45,12 +41,12 @@ TEST_F(GeoPackageTest, remove) {
 
 TEST_F(GeoPackageTest, move) {
     fishnet::GeoPackage geopackage(tempFile);
-    fs::path newPath = fs::temp_directory_path() / "moved_test.gpkg";
+    fs::path newPath = tmpDir.get() / "moved_test.gpkg";
     geopackage.move(newPath);
     EXPECT_NOT_EXISTS(tempFile);
     EXPECT_EXISTS(newPath);
     // Test invalid path
-    fs::path invalidPath = fs::temp_directory_path() / "invalid_move.txt";
+    fs::path invalidPath = tmpDir.get() / "invalid_move.txt";
     EXPECT_THROW(geopackage.move(invalidPath), std::invalid_argument);
     EXPECT_EXISTS(newPath); // Original file should still exist
     EXPECT_NOT_EXISTS(invalidPath); // Invalid path should not exist
@@ -60,13 +56,13 @@ TEST_F(GeoPackageTest, move) {
 
 TEST_F(GeoPackageTest, copy) {
     fishnet::GeoPackage geopackage(tempFile);
-    fs::path copyPath = fs::temp_directory_path() / "copy_test.gpkg";
+    fs::path copyPath = tmpDir.get() / "copy_test.gpkg";
     fishnet::GeoPackage copiedGeoPackage = geopackage.copy(copyPath);
     EXPECT_EXISTS(tempFile); // Original file should still exist
     EXPECT_EXISTS(copyPath); // Copied file should exist
     EXPECT_EQ(copiedGeoPackage.getPath(), copyPath);
     // Test invalid path
-    fs::path invalidPath = fs::temp_directory_path() / "invalid_copy.txt";
+    fs::path invalidPath = tmpDir.get() / "invalid_copy.txt";
     EXPECT_THROW(geopackage.copy(invalidPath), std::invalid_argument);
     EXPECT_NOT_EXISTS(invalidPath); // Invalid path should not exist
     // Cleanup
@@ -90,7 +86,7 @@ TEST_F(GeoPackageTest, exists) {
 }
 
 TEST_F(GeoPackageTest, readNonExistentFile) {
-    fs::path nonExistent = fs::temp_directory_path() / "nonexistent.gpkg";
+    fs::path nonExistent = tmpDir.get() / "nonexistent.gpkg";
     auto result = VectorIO::tryRead<fishnet::geometry::OGRPolygonAdapter>(GeoPackage(nonExistent));
     EXPECT_FALSE(result.has_value());
 }
@@ -103,7 +99,7 @@ TEST_F(GeoPackageTest, readSampleFile) {
 }
 
 TEST_F(GeoPackageTest, writeAndReadBack) {
-    fs::path outputFile = fs::temp_directory_path() / "test_output.gpkg";
+    fs::path outputFile = tmpDir.get() / "test_output.gpkg";
     // Read original
     auto original = VectorIO::read<fishnet::geometry::OGRPolygonAdapter>(GeoPackage(sampleFile));
     EXPECT_SIZE(original.getFeatures(), 830);
@@ -134,7 +130,7 @@ TEST_F(GeoPackageTest, genericTryReadAbstractVectorFile) {
 }
 
 TEST_F(GeoPackageTest, genericWriteAbstractVectorFile) {
-    fs::path outputFile = fs::temp_directory_path() / "test_generic_output.gpkg";
+    fs::path outputFile = tmpDir.get() / "test_generic_output.gpkg";
     
     auto original = VectorIO::read<fishnet::geometry::OGRPolygonAdapter>(GeoPackage(sampleFile));
     
