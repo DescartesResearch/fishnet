@@ -12,6 +12,7 @@ on:
 env:
   BUILD_TYPE: Release
   REGISTRY: ghcr.io
+  IMAGE_NAMESPACE: ghcr.io/descartesresearch
   DEPS_IMAGE: fishnet-deps
   APPS_IMAGE: fishnet-apps
 
@@ -60,9 +61,6 @@ jobs:
         fi
         echo "version=$version" >> "$GITHUB_OUTPUT"
 
-    - name: Resolve image namespace
-      run: echo "IMAGE_NAMESPACE=${REGISTRY}/${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_ENV"
-
     - name: Set up Buildx
       uses: docker/setup-buildx-action@v3
 
@@ -93,7 +91,7 @@ jobs:
         file: docker/Dockerfile.apps
         push: true
         build-args: |
-          BASE_IMAGE=${{ env.IMAGE_NAMESPACE }}/fishnet-deps:${{ steps.version.outputs.version }}
+          BASE_IMAGE=${{ env.IMAGE_NAMESPACE }}/${{ env.DEPS_IMAGE }}:${{ steps.version.outputs.version }}
         tags: |
           ${{ env.IMAGE_NAMESPACE }}/${{env.APPS_IMAGE}}:${{ steps.version.outputs.version }}
           ${{ env.IMAGE_NAMESPACE }}/${{env.APPS_IMAGE}}:latest
