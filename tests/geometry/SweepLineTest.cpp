@@ -146,26 +146,93 @@ TEST(SweepLineTest, polygonFilteringEqualHorizontalExtent) {
     EXPECT_CONTAINS(filtered,polygons[1]);
 }
 
-template<typename Ordering>
-struct DerefOrdering {
-    bool operator()(const auto * lhs, const auto * rhs) const noexcept {
-        return Ordering{}(*lhs,*rhs);
-    }
-};
-
 TEST(SweepLineTest, aabbOrderingsKeepWrappersWithEqualExtent) {
     using Wrapper = BoundingBoxWrapper<SimplePolygon<double>>;
     std::vector<Wrapper> sameHorizontalExtent = {
         Wrapper(SimplePolygonSamples::aaBB({0,0},{2,2})),
         Wrapper(SimplePolygonSamples::aaBB({0,1},{2,3}))
     };
-    std::set<const Wrapper *,DerefOrdering<HorizontalAABBOrdering<Wrapper>>> horizontal = {&sameHorizontalExtent[0],&sameHorizontalExtent[1]};
-    EXPECT_SIZE(horizontal,2);
+    SweepLine<Wrapper,std::vector<SimplePolygon<double>>,HorizontalAABBOrdering<Wrapper>> horizontal;
+    for(const auto & wrapper: sameHorizontalExtent)
+        horizontal.addSLS(&wrapper);
+    EXPECT_SIZE(horizontal.getSLS(),2);
 
     std::vector<Wrapper> sameVerticalExtent = {
         Wrapper(SimplePolygonSamples::aaBB({0,0},{2,2})),
         Wrapper(SimplePolygonSamples::aaBB({1,0},{3,2}))
     };
-    std::set<const Wrapper *,DerefOrdering<VerticalAABBOrdering<Wrapper>>> vertical = {&sameVerticalExtent[0],&sameVerticalExtent[1]};
-    EXPECT_SIZE(vertical,2);
+    SweepLine<Wrapper,std::vector<SimplePolygon<double>>,VerticalAABBOrdering<Wrapper>> vertical;
+    for(const auto & wrapper: sameVerticalExtent)
+        vertical.addSLS(&wrapper);
+    EXPECT_SIZE(vertical.getSLS(),2);
+}
+
+TEST(SweepLineTest, projectedBounds) {
+    std::vector<Vec2D<double>> points = {{1,1},{2,5},{3,1},{5,2}};
+    MySweepLine sweepLine;
+    for(const auto & point: points)
+        sweepLine.addSLS(&point);
+    auto x = [](const Vec2D<double> & point){ return point.x; };
+    EXPECT_EQ(*sweepLine.lowerBound(2.0,x),&points[1]);
+    EXPECT_EQ(*sweepLine.lowerBound(2.5,x),&points[2]);
+    EXPECT_EQ(*sweepLine.upperBound(2.0,x),&points[2]);
+    EXPECT_EQ(sweepLine.lowerBound(6.0,x),sweepLine.getSLS().end());
+    EXPECT_EQ(sweepLine.upperBound(0.0,x),sweepLine.getSLS().begin());
+}
+
+static auto overlappingWrappers(const auto & sweepLine, const auto & query, const auto * wrapper) {
+    auto [lower, upper] = query.window(*wrapper);
+    auto candidates = std::ranges::subrange(sweepLine.lowerBound(lower, query.startOf), sweepLine.upperBound(upper, query.startOf));
+    return fishnet::util::toVector(candidates | std::views::filter(query.overlaps(wrapper)));
+}
+
+TEST(SweepLineTest, horizontalOverlapQueryFindsOnlyOverlappingWrappers) {
+    using Wrapper = BoundingBoxWrapper<SimplePolygon<double>>;
+    using Ordering = HorizontalAABBOrdering<Wrapper>;
+    std::vector<Wrapper> wrappers = {
+        Wrapper(SimplePolygonSamples::aaBB({4,0},{6,2})), // self
+        Wrapper(SimplePolygonSamples::aaBB({0,0},{5,2})), // wide, starts far left but overlaps
+        Wrapper(SimplePolygonSamples::aaBB({1,0},{3,2})), // left, disjoint
+        Wrapper(SimplePolygonSamples::aaBB({5,0},{8,2})), // right, overlapping
+        Wrapper(SimplePolygonSamples::aaBB({6,0},{7,2})), // right, touching
+        Wrapper(SimplePolygonSamples::aaBB({7,0},{9,2}))  // right, disjoint
+    };
+    SweepLine<Wrapper,std::vector<SimplePolygon<double>>,Ordering> sweepLine;
+    for(const auto & wrapper: wrappers)
+        sweepLine.addSLS(&wrapper);
+    auto query = AABBOverlapQuery<Wrapper,Ordering>(wrappers);
+    auto expected = std::vector<const Wrapper *>{&wrappers[1],&wrappers[3],&wrappers[4]};
+    EXPECT_UNSORTED_RANGE_EQ(overlappingWrappers(sweepLine,query,&wrappers[0]),expected);
+    sweepLine.removeSLS(&wrappers[0]);
+    EXPECT_UNSORTED_RANGE_EQ(overlappingWrappers(sweepLine,query,&wrappers[0]),expected); // wrapper does not have to be in the status
+}
+
+TEST(SweepLineTest, verticalOverlapQueryFindsOnlyOverlappingWrappers) {
+    using Wrapper = BoundingBoxWrapper<SimplePolygon<double>>;
+    using Ordering = VerticalAABBOrdering<Wrapper>;
+    std::vector<Wrapper> wrappers = {
+        Wrapper(SimplePolygonSamples::aaBB({0,4},{2,6})), // self
+        Wrapper(SimplePolygonSamples::aaBB({0,5},{2,10})), // tall, starts far above but overlaps
+        Wrapper(SimplePolygonSamples::aaBB({0,7},{2,9})), // above, disjoint
+        Wrapper(SimplePolygonSamples::aaBB({0,2},{2,5})), // below, overlapping
+        Wrapper(SimplePolygonSamples::aaBB({0,3},{2,4})), // below, touching
+        Wrapper(SimplePolygonSamples::aaBB({0,1},{2,3}))  // below, disjoint
+    };
+    SweepLine<Wrapper,std::vector<SimplePolygon<double>>,Ordering> sweepLine;
+    for(const auto & wrapper: wrappers)
+        sweepLine.addSLS(&wrapper);
+    auto overlapping = overlappingWrappers(sweepLine,AABBOverlapQuery<Wrapper,Ordering>(wrappers),&wrappers[0]);
+    EXPECT_UNSORTED_RANGE_EQ(overlapping,std::vector<const Wrapper *>{&wrappers[1],&wrappers[3],&wrappers[4]});
+}
+
+TEST(SweepLineTest, polygonFilteringSkipsHorizontallyDisjointPolygons) {
+    std::vector<SimplePolygon<double>> polygons = {
+        SimplePolygonSamples::aaBB({0,0},{2,2}),
+        SimplePolygonSamples::aaBB({3,1},{5,3})
+    };
+    auto rejectAll = [](const SimplePolygon<double> &, const SimplePolygon<double> &){
+        return false;
+    };
+    auto filtered = filter(polygons,rejectAll,fishnet::util::TruePredicate());
+    EXPECT_UNSORTED_RANGE_EQ(filtered,polygons);
 }

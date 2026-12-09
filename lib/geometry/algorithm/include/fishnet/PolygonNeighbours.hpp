@@ -39,39 +39,24 @@ template<IPolygon P>
 struct PolygonNeighboursRemoveEvent: public PolygonNeighbours<P>::RemoveEvent {
     util::BiPredicate_t<BoundingBoxWrapper<P>>  neighbouringPredicate; // BiPredicate deciding if two polygons are adjacent
     size_t maxNeighbours;
-    PolygonNeighboursRemoveEvent(const BoundingBoxWrapper<P> & bbPptr, util::BiPredicate<BoundingBoxWrapper<P>> auto const & neighbouringBiPredicate,size_t maxNeighbours):PolygonNeighbours<P>::RemoveEvent(bbPptr),neighbouringPredicate(neighbouringBiPredicate),maxNeighbours(maxNeighbours){}
+    const AABBOverlapQuery<BoundingBoxWrapper<P>,HorizontalAABBOrdering<BoundingBoxWrapper<P>>> & overlapQuery;
+    PolygonNeighboursRemoveEvent(const BoundingBoxWrapper<P> & bbPptr, util::BiPredicate<BoundingBoxWrapper<P>> auto const & neighbouringBiPredicate,size_t maxNeighbours, const AABBOverlapQuery<BoundingBoxWrapper<P>,HorizontalAABBOrdering<BoundingBoxWrapper<P>>> & overlapQuery):PolygonNeighbours<P>::RemoveEvent(bbPptr),neighbouringPredicate(neighbouringBiPredicate),maxNeighbours(maxNeighbours),overlapQuery(overlapQuery){}
 
     virtual fishnet::math::DEFAULT_NUMERIC eventPoint() const noexcept {
         return this->obj->getBoundingBox().bottom();
     }
 
     virtual void process(PolygonNeighbours<P> & sweepLine, std::vector<std::pair<P,P>> & output) const {
-        const auto & sls = sweepLine.getSLS();
         const auto & current = *this->obj;
         auto distanceMapper = [&current](const auto & p){
             return shapeDistance(current.getPolygon(),p);
         };
-        // auto itInRange = [&current](auto it){
-        //     return current.getBoundingBox().left() <= (*it)->getBoundingBox().right() ||
-        //         current.getBoundingBox().right() >= (*it)->getBoundingBox().left();
-        // };
         auto closestNeighbours = util::FixedSizeBuffer<P,std::invoke_result_t<decltype(distanceMapper),P>>(maxNeighbours,distanceMapper);
-        bool skippedSameObject = false; // skip same Polygon object, since it is returned as the lower_bound in the first iteration
-        for(auto it = sls.lower_bound(this->obj); it != sls.end(); --it){
-            const auto & neighbour = *(*it);
-            if(skippedSameObject && neighbouringPredicate(current,neighbour)){
-                closestNeighbours.push(neighbour.getPolygon());
-                // output.push_back(std::make_pair(current.getPolygon(),neighbour.getPolygon()));   
-            }
-            skippedSameObject = true;
-            if(it == sls.begin())
-                break;
-        }
-        for(auto it = sls.upper_bound(this->obj); it != sls.end();++it){
-            const auto & neighbour = *(*it);
-            if(neighbouringPredicate(current,neighbour))
-                closestNeighbours.push(neighbour.getPolygon());
-                // output.push_back(std::make_pair(current.getPolygon(),neighbour.getPolygon()));
+        auto [lower, upper] = overlapQuery.window(current);
+        auto candidates = std::ranges::subrange(sweepLine.lowerBound(lower, overlapQuery.startOf), sweepLine.upperBound(upper, overlapQuery.startOf));
+        for(const BoundingBoxWrapper<P> * neighbour: candidates | std::views::filter(overlapQuery.overlaps(this->obj))){
+            if(neighbouringPredicate(current,*neighbour))
+                closestNeighbours.push(neighbour->getPolygon());
         }
         for(auto && neighbour: closestNeighbours) {
             output.emplace_back(current.getPolygon(),std::move(neighbour));
@@ -119,9 +104,10 @@ static std::vector<std::pair<P,P>> polygonNeighboursSweep(const R & polygons, ut
     std::ranges::for_each(polygons,[&boundingBoxPolygons,&wrapper](const auto & p){
         boundingBoxPolygons.push_back(wrapper(p)); // wrap each polygon in a BoundingBoxWrapper
     });
-    std::ranges::for_each(boundingBoxPolygons,[&sweepLine,&neighbouringPredicate,maxNeighbours](const auto & bbPptr){
+    auto overlapQuery = AABBOverlapQuery<BoundingBoxWrapper<P>,HorizontalAABBOrdering<BoundingBoxWrapper<P>>>(boundingBoxPolygons);
+    std::ranges::for_each(boundingBoxPolygons,[&sweepLine,&neighbouringPredicate,maxNeighbours,&overlapQuery](const auto & bbPptr){
         sweepLine.addEvent(std::make_unique<__impl::PolygonNeighboursInsertEvent<P>>(bbPptr)); // add insert events to sweepline
-        sweepLine.addEvent(std::make_unique<__impl::PolygonNeighboursRemoveEvent<P>>(bbPptr,neighbouringPredicate,maxNeighbours)); // add remove events to sweepline
+        sweepLine.addEvent(std::make_unique<__impl::PolygonNeighboursRemoveEvent<P>>(bbPptr,neighbouringPredicate,maxNeighbours,overlapQuery)); // add remove events to sweepline
     });
     return sweepLine.sweep(output);
 }

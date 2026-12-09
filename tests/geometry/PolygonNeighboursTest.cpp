@@ -124,3 +124,12 @@ TEST(PolygonNeighboursSweepTest, equalHorizontalExtent){
     auto adjacencies = PolygonNeighbours::sweep(polygons,fishnet::util::TrueBiPredicate(),10);
     EXPECT_SIZE(adjacencies,1);
 }
+
+TEST(PolygonNeighboursSweepTest, skipsHorizontallyDisjointPolygons){
+    std::vector<PolygonType> polygons = {
+        SimplePolygonSamples::aaBB({0,0},{1,1}),
+        SimplePolygonSamples::aaBB({2,0.5},{3,2})
+    };
+    auto adjacencies = PolygonNeighbours::sweep(polygons,fishnet::util::TrueBiPredicate(),10);
+    EXPECT_EMPTY(adjacencies);
+}

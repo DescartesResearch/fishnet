@@ -71,7 +71,7 @@ public:
         }
         auto filter = loadFilters();
         auto binaryFilter = loadBinaryFilters();
-        auto proj = []( const auto & feature){
+        auto proj = []( const auto & feature) -> const auto & {
             return feature.getGeometry();
         };
         if (binaryFilter.empty()) {

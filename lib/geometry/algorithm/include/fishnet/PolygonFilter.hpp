@@ -31,12 +31,14 @@ class ShapeFilterInsertEvent:public GeometryFilter<BBWrapper>::InsertEvent{
 private:
     Filter & filter; 
     BinaryFilter & binaryFilter;
+    const AABBOverlapQuery<BBWrapper,HorizontalAABBOrdering<BBWrapper>> & overlapQuery;
 
 public:
-    ShapeFilterInsertEvent(const BBWrapper & box,BinaryFilter  & binaryCondition, Filter  & condition):GeometryFilter<BBWrapper>::InsertEvent(box),filter(condition),binaryFilter(binaryCondition){}
+    ShapeFilterInsertEvent(const BBWrapper & box,BinaryFilter  & binaryCondition, Filter  & condition, const AABBOverlapQuery<BBWrapper,HorizontalAABBOrdering<BBWrapper>> & overlapQuery):GeometryFilter<BBWrapper>::InsertEvent(box),filter(condition),binaryFilter(binaryCondition),overlapQuery(overlapQuery){}
     
     /**
      * @brief processing of this event
+     * The binary filter is only tested against the shapes in the SLS, whose bounding boxes overlap with the bounding box of the shape under test
      * 
      * @param sweepLine 
      * @param output 
@@ -46,17 +48,13 @@ public:
         if(not filter(polygonUnderTest))
             return; // directly return if polygon does not pass filter
         sweepLine.addSLS(this->obj);
-        const auto & sls = sweepLine.getSLS();
-        for(auto it = sls.lower_bound(this->obj); it != sls.begin() && it != sls.end() /* && this->obj->getBoundingBox().left() <= (*it)->getBoundingBox().right() */; ){
-            --it; // skip same element, by first decrementing
-            if( not binaryFilter((*it)->getPolygon(),polygonUnderTest))
-                return;
-        }
-        for(auto it = sls.upper_bound(this->obj);it != sls.end() /* && this->obj->getBoundingBox().right() >= (*it)->getBoundingBox().left() */; ++it){
-            if(not binaryFilter((*it)->getPolygon(),polygonUnderTest))
-                return;
-        }
-        output.push_back(this->obj->getElement()); // add to output if all filters were passed
+        auto [lower, upper] = overlapQuery.window(*this->obj);
+        auto candidates = std::ranges::subrange(sweepLine.lowerBound(lower, overlapQuery.startOf), sweepLine.upperBound(upper, overlapQuery.startOf));
+        bool passesBinaryFilter = std::ranges::all_of(candidates | std::views::filter(overlapQuery.overlaps(this->obj)),[this,&polygonUnderTest](const BBWrapper * other){
+            return binaryFilter(other->getPolygon(),polygonUnderTest);
+        });
+        if(passesBinaryFilter)
+            output.push_back(this->obj->getElement());
     }
 
     /**
@@ -83,6 +81,25 @@ struct ShapeFilterRemoveEvent: public GeometryFilter<BBWrapper>::DefaultRemoveEv
 };
 }
 
+template<std::ranges::forward_range R, class Proj, geometry::Shape G = std::invoke_result_t<Proj,std::ranges::range_value_t<std::remove_cvref_t<R>>>>
+static std::vector<std::ranges::range_value_t<R>> filter(const R & elements, const Proj & proj, util::BiPredicate<G,G> auto binaryCondition, util::Predicate<G> auto condition) {
+    using T = std::ranges::range_value_t<R>;
+    using SweepLine_t = __impl::GeometryFilter<BoundingBoxWrapper<T,Proj>>;
+    using BinaryFilter = decltype(binaryCondition);
+    using Filter = decltype(condition);
+    SweepLine_t sweepLine;
+    std::vector<T> out;
+    std::vector<BoundingBoxWrapper<T,Proj>> boundingBoxWrappers;
+    boundingBoxWrappers.reserve(util::size(elements));
+    std::ranges::for_each(elements,[&boundingBoxWrappers](const auto & p){boundingBoxWrappers.emplace_back(p);});
+    auto overlapQuery = AABBOverlapQuery<BoundingBoxWrapper<T,Proj>,HorizontalAABBOrdering<BoundingBoxWrapper<T,Proj>>>(boundingBoxWrappers);
+    std::ranges::for_each(boundingBoxWrappers,[&sweepLine,&binaryCondition,&condition,&overlapQuery](const auto & bbPptr){
+        sweepLine.addEvent(std::make_unique<__impl::ShapeFilterInsertEvent<BoundingBoxWrapper<T,Proj>,BinaryFilter,Filter>>(bbPptr,binaryCondition,condition,overlapQuery));
+        sweepLine.addEvent(std::make_unique<__impl::ShapeFilterRemoveEvent<BoundingBoxWrapper<T,Proj>>>(bbPptr));
+    });
+    return sweepLine.sweep(out);
+}  
+
 /**
  * @brief Filters a range of polygons and returns a list of all polygons that pass the filter(s)
  * 
@@ -96,39 +113,8 @@ struct ShapeFilterRemoveEvent: public GeometryFilter<BBWrapper>::DefaultRemoveEv
  */
 template<PolygonRange R,util::BiPredicate<std::ranges::range_value_t<R>> BinaryFilter, util::Predicate<std::ranges::range_value_t<R>> Filter = util::TruePredicate>
 static std::vector<std::ranges::range_value_t<R>> filter( const R & polygons, BinaryFilter binaryCondition, Filter condition = Filter()) noexcept {
-    using P = std::ranges::range_value_t<R>;
-    using SweepLine_t = typename __impl::GeometryFilter<BoundingBoxWrapper<P>>;
-    SweepLine_t sweepLine;
-    std::vector<P> out;
-    std::vector<BoundingBoxWrapper<P>> boundingBoxPolygons;
-    boundingBoxPolygons.reserve(util::size(polygons));
-
-    std::ranges::for_each(polygons,[&boundingBoxPolygons](const auto & p){boundingBoxPolygons.emplace_back(p);});
-    std::ranges::for_each(boundingBoxPolygons,[&sweepLine,&binaryCondition,&condition](const auto & bbPptr){
-        sweepLine.addEvent(std::make_unique<__impl::ShapeFilterInsertEvent<BoundingBoxWrapper<P>,BinaryFilter,Filter>>(bbPptr,binaryCondition,condition));
-        sweepLine.addEvent(std::make_unique<__impl::ShapeFilterRemoveEvent<BoundingBoxWrapper<P>>>(bbPptr));
-    });
-    return sweepLine.sweep(out);
+    return filter(polygons, util::Identity{}, binaryCondition, condition);
 }
-
-
-template<std::ranges::forward_range R, class Proj, geometry::Shape G = std::invoke_result_t<Proj,std::ranges::range_value_t<std::remove_cvref_t<R>>>>
-static std::vector<std::ranges::range_value_t<R>> filter(const R & elements, const Proj & proj, util::BiPredicate<G,G> auto binaryCondition, util::Predicate<G> auto condition) {
-    using T = std::ranges::range_value_t<R>;
-    using SweepLine_t = __impl::GeometryFilter<BoundingBoxWrapper<T,Proj>>;
-    using BinaryFilter = decltype(binaryCondition);
-    using Filter = decltype(condition);
-    SweepLine_t sweepLine;
-    std::vector<T> out;
-    std::vector<BoundingBoxWrapper<T,Proj>> boundingBoxWrappers;
-    boundingBoxWrappers.reserve(util::size(elements));
-    std::ranges::for_each(elements,[&boundingBoxWrappers](const auto & p){boundingBoxWrappers.emplace_back(p);});
-    std::ranges::for_each(boundingBoxWrappers,[&sweepLine,&binaryCondition,&condition](const auto & bbPptr){
-        sweepLine.addEvent(std::make_unique<__impl::ShapeFilterInsertEvent<BoundingBoxWrapper<T,Proj>,BinaryFilter,Filter>>(bbPptr,binaryCondition,condition));
-        sweepLine.addEvent(std::make_unique<__impl::ShapeFilterRemoveEvent<BoundingBoxWrapper<T,Proj>>>(bbPptr));
-    });
-    return sweepLine.sweep(out);
-}  
 
 /**
  * @brief Filter overload with a projection and only a unary filter.
