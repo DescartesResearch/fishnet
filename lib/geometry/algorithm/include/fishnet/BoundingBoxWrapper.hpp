@@ -57,28 +57,35 @@ concept IBoundingBoxWrapper = requires(T t){
 
 /**
  * @brief Comparator for sorting BoundingBoxWrappers according to top-most position of the bounding box
- * 
- * @tparam BBWrapper 
+ * Ties in (top, bottom) are broken by address, so distinct wrappers with the same vertical extent are not equivalent in a sweep line status.
+ *
+ * @tparam BBWrapper
  */
 template<IBoundingBoxWrapper BBWrapper>
 struct VerticalAABBOrdering{
     bool operator()(const BBWrapper & lhs, const BBWrapper & rhs) const noexcept {
-        return lhs.getBoundingBox().top() > rhs.getBoundingBox().top();
+        if(lhs.getBoundingBox().top() != rhs.getBoundingBox().top())
+            return lhs.getBoundingBox().top() > rhs.getBoundingBox().top();
+        if(lhs.getBoundingBox().bottom() != rhs.getBoundingBox().bottom())
+            return lhs.getBoundingBox().bottom() > rhs.getBoundingBox().bottom();
+        return std::less<const BBWrapper *>{}(&lhs,&rhs);
     }
 };
 
 /**
  * @brief Comparator for sorting BoundingBoxWrappers according to left-most position of the bounding box
- * 
- * @tparam BBWrapper 
+ * Ties in (left, right) are broken by address, so distinct wrappers with the same horizontal extent are not equivalent in a sweep line status.
+ *
+ * @tparam BBWrapper
  */
 template<IBoundingBoxWrapper BBWrapper>
 struct HorizontalAABBOrdering {
     bool operator()(const BBWrapper & lhs, const BBWrapper & rhs) const noexcept {
-        if(lhs.getBoundingBox().left() == rhs.getBoundingBox().left()){
+        if(lhs.getBoundingBox().left() != rhs.getBoundingBox().left())
+            return lhs.getBoundingBox().left() < rhs.getBoundingBox().left();
+        if(lhs.getBoundingBox().right() != rhs.getBoundingBox().right())
             return lhs.getBoundingBox().right() < rhs.getBoundingBox().right();
-        }
-        return lhs.getBoundingBox().left() < rhs.getBoundingBox().left();
+        return std::less<const BBWrapper *>{}(&lhs,&rhs);
     }
 };
 }

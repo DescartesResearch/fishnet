@@ -116,56 +116,11 @@ TEST_F(PolygonNeighboursTest, delaunayNeighboursFiltered) {
     EXPECT_LE(filteredEdgeCount, unfilteredEdgeCount) << "Filter should not increase edge count";
 }
 
-// #define TEST_PERFORMANCE false
-// #if TEST_PERFORMANCE
-// #include <fishnet/VectorLayer.hpp>
-// #include <fishnet/PathHelper.h>
-// #include <fishnet/StopWatch.h>
-// #include <fishnet/WGS84Ellipsoid.hpp>
-// #include <fishnet/PolygonDistance.hpp>
-// static auto PATH_TO_FILE = fishnet::util::PathHelper::projectDirectory() / std::filesystem::path("data/testing/Punjab_Small/Punjab_Small.shp");
-
-// struct Distance{
-//     double distance;
-//     bool operator()(Shape auto const & lhs, Shape auto const & rhs){
-//         auto [l,r] = closestPoints(lhs,rhs);
-//         return fishnet::WGS84Ellipsoid::distance(l,r) <= distance;
-//     }
-// };
-
-
-// TEST_F(PolygonNeighboursTest, benchmark){
-//     std::vector<Polygon<double>> largeDataset;
-//     auto layer = fishnet::VectorLayer<Polygon<double>>::read({PATH_TO_FILE});
-//     for(auto && g: layer.getGeometries()) {
-//         largeDataset.push_back(std::move(g));
-//     }
-//     std::cout << "Dataset size:" << fishnet::util::size(largeDataset) << std::endl;
-
-//     double maxDistance = 3000;
-//     u_int16_t k = 3;
-//     auto distancePredicate = Distance{maxDistance};
-//     auto boundingBoxPolygonWrapper = [maxDistance](const Shape auto & settPolygon ){
-//             /* Create scaled aaBB containing at least all points reachable from the polygon within the maximum edge distance*/
-//             auto aaBB = fishnet::geometry::Rectangle<fishnet::math::DEFAULT_NUMERIC>(settPolygon.aaBB().getPoints());
-//             double distanceMetersTopLeftBotLeft = fishnet::WGS84Ellipsoid::distance(aaBB.left(),aaBB.top(),aaBB.left(),aaBB.bottom());
-//             double scale = maxDistance / distanceMetersTopLeftBotLeft; 
-//             return fishnet::geometry::BoundingBoxPolygon(settPolygon,aaBB.scale(scale));
-//     };
-//     fishnet::util::StopWatch sweepline {"Sweep line neighbours"};
-//     auto res = findNeighbouringPolygons(largeDataset,Distance{maxDistance},boundingBoxPolygonWrapper,k);
-//     std::cout << "Sweepline output size: " << fishnet::util::size(res) << std::endl;
-//     // filtering for k nearest neighbours still has to happen here to be fair...
-//     sweepline.stopAndPrint();
-// //     auto boxWrapper = [maxDistance](const Shape auto & shp) {
-// //         auto aaBB = fishnet::geometry::Rectangle(shp);
-// //         double distanceMetersTopLeftBotLeft = fishnet::WGS84Ellipsoid::distance(aaBB.left(),aaBB.top(),aaBB.left(),aaBB.bottom());
-// //         double scale = maxDistance / distanceMetersTopLeftBotLeft; 
-// //         return aaBB.scale(scale);
-// //     };
-// //     fishnet::util::StopWatch quadtree {"Quadtree k nearest neighbours"};
-// //     auto other = kNearestNeighbouringPolygons(largeDataset,distancePredicate,boxWrapper,k);
-// //     std::cout << "Quadtree output size: " << fishnet::util::size(other) << std::endl;
-// //     quadtree.stopAndPrint();
-// }
-// #endif
+TEST(PolygonNeighboursSweepTest, equalHorizontalExtent){
+    std::vector<PolygonType> polygons = {
+        SimplePolygonSamples::aaBB({0,0},{1,1}),
+        SimplePolygonSamples::aaBB({0,0.5},{1,2})
+    };
+    auto adjacencies = PolygonNeighbours::sweep(polygons,fishnet::util::TrueBiPredicate(),10);
+    EXPECT_SIZE(adjacencies,1);
+}
